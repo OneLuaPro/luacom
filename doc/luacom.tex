@@ -1318,7 +1318,8 @@ options slows down \luacom\ and can generate very big log files.
 
 The behaviour of \luacom\ for the other two types can be
 customized. There is a table called \ident{config} inside the \luacom\
-table. This table holds three fields related to error handling:
+table. This table holds three fields related to error handling (its
+field \ident{locale} is described in section \ref{sect:locale}):
 
 \begin{description}
 
@@ -1518,6 +1519,58 @@ milliseconds. Any other value of \verb+DateFormat+ than the ones
 described here is a conversion error. On Lua 5.3 and later the fields
 of the table form are Lua integers. The API function
 \verb+SetConversion+ sets the format for one object.
+
+\subsection{Language of texts: \ident{config.locale}}
+\label{sect:locale}
+
+With each call \luacom\ tells the \com\ object in which language
+(locale) it writes numbers, dates and names inside of texts. The default
+is English (United States), locale identifier 1033, on every computer.
+So the same script works with any language of Windows. \ident{Excel}
+is the program where this matters most:
+
+\begin{verbatim}
+range.Formula = "=ROUND(1.25,1)"      -- on every computer
+range.FormulaLocal = "=RUNDEN(1,25;1)" -- only with a German Excel
+\end{verbatim}
+
+Older versions of \luacom\ used the language of Windows. There
+\ident{Formula} accepted only the names and separators of that language.
+One line at the start brings this behavior back for an older script:
+
+\begin{verbatim}
+local luacom = require "luacom"
+luacom.config.locale = "system"
+\end{verbatim}
+
+The field has these values:
+
+\begin{description}
+
+\item[\ident{nil}] English (United States). This is the default.
+
+\item[\verb+"system"+] the system locale of Windows, as in older
+versions of \luacom.
+
+\item[\verb+"user"+] the regional settings of the user.
+
+\item[a number] any locale identifier, for example 1031 for German
+(Germany).
+
+\end{description}
+
+Any other value is an error at the next call. The setting applies to all
+\com\ objects of the Lua state, from the next call on, and may be
+changed at any time.
+
+The language also decides how a program like \ident{Excel} reads a date
+or a number that arrives as text. \luacom\ itself does not use this
+setting: by default it still gives \ident{DATE} values to \lua\ as text
+in the format of the user. Such a text, for example
+\verb+"23.12.2026"+, should not be written back to \ident{Excel},
+because it is not a date in English, or one with day and month
+exchanged. Set \verb+DateFormat+ to \verb+"table"+ instead. The table
+goes back as a real date. Lua numbers are not affected either.
 
 \subsection{Variants}
 

@@ -749,10 +749,18 @@ static int luacom_isMember(lua_State *L)
 {
   // objeto luacom
   tLuaCOM* lcom = (tLuaCOM*) LuaBeans::check_tag(L, 1);
-  tStringBuffer member_name(luaL_checklstring(L, 2, NULL));
+  const char* member_name = luaL_checkstring(L, 2);
 
-  lua_pushboolean(L, lcom->isMember(member_name));
-  return 1;
+  try
+  {
+    lua_pushboolean(L, lcom->isMember(L, member_name));
+    return 1;
+  }
+  catch(class tLuaCOMException& e)
+  {
+    lua_pushstring(L, e.getMessage());
+    return -1;
+  }
 }
 
 
@@ -1883,7 +1891,7 @@ static int tagmeth_settable(lua_State *L)
       }
     }
 
-    if(!set && lcom->getDISPID(field_name, &dispid))
+    if(!set && lcom->getDISPID(L, field_name, &dispid))
     {
       lcom->call(L, dispid,
                  INVOKE_PROPERTYPUT,
@@ -1986,7 +1994,7 @@ static int untyped_tagmeth_index(lua_State *L,
     const int table_param = lua_gettop(L)-1;
     const int index_param = lua_gettop(L);
 
-    bool found = lcom->getDISPID(field_name, &dispid);
+    bool found = lcom->getDISPID(L, field_name, &dispid);
 
     const char *stripped_name = NULL;
     bool is_propget = false;
@@ -2012,7 +2020,7 @@ static int untyped_tagmeth_index(lua_State *L,
       // the user specified a property get. Tries to 
       // get the DISPID again, skipping the prefix
 
-      found = lcom->getDISPID(stripped_name, &dispid);
+      found = lcom->getDISPID(L, stripped_name, &dispid);
 
       if(found)
       {
@@ -2564,7 +2572,7 @@ static struct luaL_Reg functions_tb []=
   {"addConnection", reportLuaCOMCall<luacom_addConnection, true>},
   {"releaseConnection", reportLuaCOMCall<luacom_releaseConnection, true>},
   {"ProgIDfromCLSID",reportLuaCOMCall<luacom_ProgIDfromCLSID, true>},
-  {"isMember",luacom_isMember},
+  {"isMember",reportLuaCOMCall<luacom_isMember, true>},
   {"Connect",reportLuaCOMCall<luacom_Connect, true>},
   {"ShowHelp",reportLuaCOMCall<luacom_ShowHelp, true>},
   {"NewObject", reportLuaCOMCall<luacom_NewObject, true>},

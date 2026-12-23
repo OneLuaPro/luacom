@@ -62,7 +62,7 @@ public:
     );
 
   void getHelpInfo(char **ppHelpFile, DWORD *pHelpContext);
-  bool isMember(const char *name);
+  bool isMember(lua_State* L, const char *name);
 
    ~tLuaCOM();
 
@@ -80,7 +80,7 @@ public:
 
    bool getFUNCDESC(const char* name, FuncInfo& funcinfo);
    bool getConstant(lua_State* L, const char* name);
-   bool getDISPID(const char* name, DISPID* dispid);
+   bool getDISPID(lua_State* L, const char* name, DISPID* dispid);
    void releaseComObject();
    void setConversion(int dates, int decimals)
    {

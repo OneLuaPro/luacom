@@ -40,6 +40,7 @@
 #define LUACOM_SHOULD_ABORT "abort_on_error"
 #define LUACOM_SHOULD_ABORT_API "abort_on_API_error"
 #define LUACOM_LAST_ERROR "last_error"
+#define LUACOM_LOCALE "locale"
 
 
 #define LCOM_IUNKNOWN_ATTRIBUTE "IUnknown"

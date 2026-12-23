@@ -37,6 +37,8 @@ The following "ahead" branches have been merged into this master:
 
 LuaCOM keeps COM objects alive during callbacks, tracks event subscriptions, checks metadata, and releases partial conversion results on failure. It also preserves exact 64-bit integer values and routes `RoundTrip` conversion errors through `luacom.config.abort_on_API_error` and `luacom.config.last_error`.
 
+LuaCOM passes English (United States) as the language of each call, so `Range.Formula` in Excel takes English formulas on every computer. Older versions passed the language of Windows. `luacom.config.locale = "system"` brings that back, see the manual.
+
 The standalone DLL retains its Lua helpers, in-process server registration, and message loop. `releaseConnection(obj)` releases only the last connection made. Repeated calls do not release older connections. `ReleaseComObject` and garbage collection attempt to release all tracked subscriptions.
 
 A compiler with C++11 support is required. The NMake build uses the MSVC C++14 mode. The CMake, NMake, and xmake builds embed Lua source so the helper code uses the same Lua runtime as the DLL.

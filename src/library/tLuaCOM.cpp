@@ -14,6 +14,7 @@
 #include "tLuaCOMException.h"
 #include "tCOMUtil.h"
 #include "LuaCompat.h"
+#include "luacom_internal.h"
 #include <exception>
 
 #if defined(__CYGWIN__) || defined(__MINGW32__)
@@ -41,6 +42,48 @@ public:
 private:
   EXCEPINFO& info;
 };
+
+// Reads luacom.config.locale: the language in which the called program
+// takes text, such as the formulas of Excel. English (United States) is the
+// default, because Office expects it on every computer. The language of
+// Windows makes the same script work on one computer and fail on another.
+LCID readLocale(lua_State* L)
+{
+  LCID locale = MAKELCID(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                         SORT_DEFAULT);
+  bool valid = true;
+
+  luaCompat_moduleGet(L, MODULENAME, LUACOM_LOCALE);
+  if(lua_type(L, -1) == LUA_TSTRING)
+  {
+    const char* name = lua_tostring(L, -1);
+    if(strcmp(name, "system") == 0)
+      locale = LOCALE_SYSTEM_DEFAULT;
+    else if(strcmp(name, "user") == 0)
+      locale = LOCALE_USER_DEFAULT;
+    else
+      valid = false;
+  }
+  else if(lua_type(L, -1) == LUA_TNUMBER)
+  {
+    // A locale identifier has 20 bits, the others are reserved.
+    const lua_Number number = lua_tonumber(L, -1);
+    valid = number >= 0 && number <= 0xFFFFF;
+    if(valid)
+    {
+      locale = static_cast<LCID>(number);
+      valid = static_cast<lua_Number>(locale) == number;
+    }
+  }
+  else
+    valid = lua_isnil(L, -1);
+  lua_pop(L, 1);
+
+  if(!valid)
+    LUACOM_ERROR("luacom.config.locale must be \"system\", \"user\", "
+                 "a locale identifier or nil.");
+  return locale;
+}
 }
 
 // Keep call resources outside the protected Lua frame. Lua errors can skip
@@ -405,9 +448,10 @@ bool tLuaCOM::getConstant(lua_State* L, const char* name)
   return result;
 }
 
-bool tLuaCOM::getDISPID(const char* name, DISPID* dispid)
+bool tLuaCOM::getDISPID(lua_State* L, const char* name, DISPID* dispid)
 {
    checkComObject();
+   const LCID locale = readLocale(L);
    tCOMPtr<IDispatch> active_dispatch(pdisp);
 
    HRESULT hr;
@@ -415,7 +459,7 @@ bool tLuaCOM::getDISPID(const char* name, DISPID* dispid)
    mbstowcs(w_name,name,strlen(name)+1);
 
    hr = active_dispatch->GetIDsOfNames(IID_NULL, &w_name, 1,
-                          LOCALE_SYSTEM_DEFAULT,dispid);
+                          locale,dispid);
    free(w_name);
    
    return SUCCEEDED(hr);
@@ -499,6 +543,7 @@ int tLuaCOM::callWithDispatch(lua_State* L, CallContext& context)
   VARIANTARG& result = context.result;
   EXCEPINFO& excepinfo = context.excepinfo;
   FUNCDESC* pfuncdesc = context.funcdesc;
+  const LCID locale = readLocale(L);
 
   typehandler->fillDispParams(L, dispparams, pfuncdesc,
                               context.params, context.invkind);
@@ -506,7 +551,7 @@ int tLuaCOM::callWithDispatch(lua_State* L, CallContext& context)
   HRESULT hr = context.active_dispatch->Invoke(
     context.dispid,
     IID_NULL,
-    LOCALE_SYSTEM_DEFAULT,
+    locale,
     context.invkind,
     &dispparams,
     &result,
@@ -727,9 +772,10 @@ HRESULT tLuaCOM::releaseConnections() {
 //    o nome passado como parametro
 //
 
-bool tLuaCOM::isMember(const char * name)
+bool tLuaCOM::isMember(lua_State* L, const char * name)
 {
   checkComObject();
+  const LCID locale = readLocale(L);
   tCOMPtr<IDispatch> active_dispatch(pdisp);
 
   HRESULT hr;
@@ -744,7 +790,7 @@ bool tLuaCOM::isMember(const char * name)
   mbstowcs(w_name, name, strlen(name)+1);
 
   hr = active_dispatch->GetIDsOfNames(IID_NULL, &w_name, 1,
-                        LOCALE_SYSTEM_DEFAULT, &dumb_dispid);
+                        locale, &dumb_dispid);
   free(w_name);
   w_name = NULL;
 

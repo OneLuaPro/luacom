@@ -44,6 +44,23 @@ local typeinfo = assert(luacom.GetTypeInfo(dictionary))
 assert(luacom.GetType(typeinfo) == "ITypeInfo")
 assert(type(typeinfo:GetDocumentation()) == "table")
 
+-- The language of a call is a setting. A wrong value is reported.
+local original_locale = luacom.config.locale
+for _, locale in ipairs {"system", "user", 0, 1031, 1033} do
+  luacom.config.locale = locale
+  assert(dictionary.Count == 2 and luacom.isMember(dictionary, "Count"))
+end
+for _, locale in ipairs {"german", "1033", true, {}, -1, 1033.5, 0x100000} do
+  luacom.config.locale = locale
+  local ok, message = pcall(function() return dictionary.Count end)
+  assert(not ok and message:find("luacom.config.locale", 1, true))
+  assert(not pcall(luacom.isMember, dictionary, "Count"))
+end
+luacom.config.locale = nil
+assert(dictionary.Count == 2 and luacom.isMember(dictionary, "Count"))
+assert(not luacom.isMember(dictionary, "NoSuchMember"))
+luacom.config.locale = original_locale
+
 dictionary:Remove("first")
 assert(dictionary.Count == 1)
 dictionary:RemoveAll()
