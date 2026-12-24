@@ -36,7 +36,7 @@ tLuaCOMException::tLuaCOMException(Errors p_code, const char *p_file, int p_line
   line = p_line;
   usermessage = tStringBuffer(p_usermessage);
 
-  tUtil::log("luacom", getMessage());
+  tUtil::log("luacom", "%s", getMessage().getBuffer());
 }
 
 tLuaCOMException::~tLuaCOMException()

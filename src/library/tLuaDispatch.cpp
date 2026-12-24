@@ -447,7 +447,8 @@ tLuaDispatch::tLuaDispatch(lua_State* p_L, ITypeInfo * pTypeinfo, int ref)
   TYPEATTR * ptypeattr = NULL;
   FUNCDESC * funcdesc = NULL;
 
-  L = p_L;
+  // Calls can arrive long after the coroutine of the creator has ended.
+  L = luaCompat_mainThread(p_L);
 
   // gets a locked reference to the implementation object
   lua_rawgeti(L, LUA_REGISTRYINDEX, ref);

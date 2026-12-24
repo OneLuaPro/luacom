@@ -232,7 +232,7 @@ tLuaCOMConnPoint::tLuaCOMConnPoint(lua_State *p_L, IUnknown* pHost) :
   mpHost(pHost),
   mNextCookie(COOKIE_START_VALUE),
   mConnections(), mCookies(),
-  L(p_L)
+  L(luaCompat_mainThread(p_L))
 {
   // creates a new lua tag associated with this connection point
   luaCompat_pushTypeByName(L, MODULENAME, LCOM_CONNPOINT_TYPENAME);
@@ -693,7 +693,7 @@ STDMETHODIMP tLuaCOMEnumConnections::Clone(IEnumConnections** ppIEnum)
 tLuaCOMConnPointContainer::tLuaCOMConnPointContainer(lua_State* pL, IUnknown* pOuter) :
   mpOuter(pOuter),
   mDefaultPoint(NULL),
-  L(pL)
+  L(luaCompat_mainThread(pL))
 {
   CHECKPARAM(pL); CHECKPARAM(pOuter);
 
@@ -839,7 +839,7 @@ tLuaCOMConnPoint* tLuaCOMConnPointContainer::GetDefault()
 
 
 
-void tLuaCOMConnPoint::push()
+void tLuaCOMConnPoint::push(lua_State* L)
 {
   // Lua `setmetatable({[CONNPOINT_NAME]=this}, mt)`
   LUASTACK_SET(L);

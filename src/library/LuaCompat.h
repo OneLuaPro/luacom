@@ -29,6 +29,8 @@ void luaCompat_moduleGet(lua_State* L, const char* module, const char* key);
 
 int luaCompat_checkTagToCom(lua_State *L, int luaval);
 
+lua_State* luaCompat_mainThread(lua_State* L);
+
 #ifdef __cplusplus
 extern "C"
 {

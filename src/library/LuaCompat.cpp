@@ -224,3 +224,21 @@ int luaCompat_checkTagToCom(lua_State *L, int luaval)
   lua_remove(L,-2);
   return 1;
 }
+
+/**
+  Returns the main thread. Objects that outlive the current call must not keep
+  the state of their creator, as that may be a coroutine that Lua collects.
+*/
+lua_State* luaCompat_mainThread(lua_State* L)
+{
+#if LUA_VERSION_NUM >= 502
+  if(!lua_checkstack(L, 1))
+    return L;
+  lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+  lua_State* main_thread = lua_tothread(L, -1);
+  lua_pop(L, 1);
+  return main_thread ? main_thread : L;
+#else
+  return L;
+#endif
+}

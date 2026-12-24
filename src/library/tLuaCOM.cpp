@@ -191,7 +191,7 @@ tLuaCOM::tLuaCOM(lua_State* L,
       sprintf(msg, "%.4d:created:LUAINFO=(not available)", ID);
     }
 
-    tUtil::log_verbose("tLuaCOM",msg);
+    tUtil::log_verbose("tLuaCOM", "%s", msg);
   }
 #endif
 }

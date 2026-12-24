@@ -150,6 +150,16 @@ void LuaBeans::push(lua_State* L, void* userdata )
   LUASTACK_CLEAN(L, 1);
 }
 
+/**
+  Pushes the userdata that owns the object of the table at (positive) index.
+  Whoever holds it keeps the object alive.
+*/
+void LuaBeans::pushReference(lua_State* L, int index)
+{
+  lua_pushstring(L, "_USERDATA_REF_");
+  lua_rawget(L, index);
+}
+
 void* LuaBeans::check_tag(lua_State* L, int index)
 {
   void* userdata = from_lua(L, index);
@@ -174,8 +184,9 @@ void* LuaBeans::from_lua(lua_State* L, int index)
   if (lua_istable(L, -1) && luaCompat_isOfType(L, module_name, tag_name))
   {
     lua_pushstring(L, "_USERDATA_REF_");
-    lua_gettable(L, index);
-    obj = *(void **)lua_touserdata(L, -1);
+    lua_rawget(L, -2);
+    void** reference = (void **)lua_touserdata(L, -1);
+    obj = reference ? *reference : NULL;
     lua_pop(L, 1);
   }
   lua_pop(L, 1);

@@ -50,7 +50,7 @@ typedef tLuaCOMEnumConnPoints* PtLuaCOMEnumConnPoints;
 class tLuaCOMConnPoint : public IConnectionPoint
 {
 public:
-  void push();
+  void push(lua_State* L);
   // Construction.
   tLuaCOMConnPoint(lua_State* L, IUnknown* pHost);
   ~tLuaCOMConnPoint();

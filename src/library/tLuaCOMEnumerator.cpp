@@ -46,6 +46,10 @@ tLuaCOMEnumerator::~tLuaCOMEnumerator()
 
 int tLuaCOMEnumerator::index(lua_State *L)
 {
+  // only names can be methods
+  if(lua_type(L, 2) != LUA_TSTRING)
+    return 0;
+
   // pushes connection point
   lua_pushstring(L, ENUMERATOR_FIELD);
   lua_gettable(L, -3);

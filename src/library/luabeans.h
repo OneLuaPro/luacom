@@ -31,6 +31,7 @@ public:
    static void registerObjectEvents(lua_State* L, class Events& events);
    static void registerPointerEvents(lua_State* L, class Events& events);
    static void  push(lua_State* L, void* userdata);
+   static void  pushReference(lua_State* L, int index);
    static void* check_tag(lua_State* L, int index);
    static void* from_lua(lua_State* L, int index);
 

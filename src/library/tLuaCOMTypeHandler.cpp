@@ -1155,7 +1155,13 @@ void tLuaCOMTypeHandler::com2luaImpl(lua_State* L, ConversionContext& context)
           // first, tries to get an IDispatch. If not possible,
           // pushes pointer
           IUnknown* punk = varg.punkVal;
-  
+
+          if(punk == NULL)
+          {
+            lua_pushnil(L);
+            break;
+          }
+
           tCOMPtr<IDispatch> pdisp;
           hr = punk->QueryInterface(IID_IDispatch, (void **) &pdisp);
 
@@ -1430,6 +1436,8 @@ void tLuaCOMTypeHandler::lua2com(lua_State* L, stkIndex luaval, VARIANTARG& varg
         lua_pushstring(L, "Type");
         getLuaTableValue(L, luaval);
         if(!lua_isnil(L, -1)) { // Table describes a variant
+          if(lua_type(L, -1) != LUA_TSTRING)
+            TYPECONV_ERROR("The field Type of a table must be a string.");
           tStringBuffer vtype(lua_tostring(L, -1));
           lua_pushstring(L, "Value");
           getLuaTableValue(L, luaval);
@@ -2551,6 +2559,14 @@ void tLuaCOMTypeHandler::safearray2string(lua_State* L, VARIANTARG & varg,
                                         ConversionContext& context)
 {
   CHECKPRECOND(varg.vt & (VT_ARRAY | VT_UI1));
+
+  // an array without storage has no bytes
+  if(varg.parray == NULL)
+  {
+    lua_pushliteral(L, "");
+    return;
+  }
+
   CHECKPRECOND(varg.parray->cDims == 1);
 
   HRESULT hr = S_OK;

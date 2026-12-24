@@ -858,7 +858,7 @@ static int luacom_NewObjectOrControl(lua_State *L, int type)
   LuaBeans::push(L, lcom);
   if(cp)
   {
-    cp->push();
+    cp->push(L);
     retvals++;
   }
   return retvals;
@@ -1813,8 +1813,11 @@ static int IUnknown_eq(lua_State *L)
 */
 static int tagmeth_gc(lua_State *L)
 {
-  tLuaCOM* lcom = (tLuaCOM*)*(void **)lua_touserdata(L, -1);
-  assert(lcom);
+  void** reference = (void **)lua_touserdata(L, -1);
+  tLuaCOM* lcom = (tLuaCOM*)*reference;
+
+  // Finalizers of other objects can still use this one.
+  *reference = NULL;
 
   if(lcom != NULL) {
     lcom->Unlock();
@@ -1940,7 +1943,9 @@ static int callhook(lua_State *L)
     CHECKPARAM_MSG(num_params >= 0, "self parameter not found.");
 
     // retrieves parameters from lua stack
-    tLuaCOM* lcom = (tLuaCOM *) lua_touserdata(L, luacom_obj_param);
+    // The closure owns the reference, so a stored method keeps its object.
+    void** reference = (void **) lua_touserdata(L, luacom_obj_param);
+    tLuaCOM* lcom = reference ? (tLuaCOM *) *reference : NULL;
     DISPID dispid = (DISPID) lua_tonumber(L, dispid_param);
     long invkind   = (long) lua_tonumber(L, invkind_param);
     FUNCDESC * pfuncdesc = (FUNCDESC*) lua_touserdata(L, funcdesc_param);
@@ -1988,12 +1993,12 @@ static int untyped_tagmeth_index(lua_State *L,
   HRESULT hr = S_OK;
   INVOKEKIND invkind = INVOKE_FUNC;
 
+  // positions for parameters received from Lua
+  const int table_param = lua_gettop(L)-1;
+  const int index_param = lua_gettop(L);
+
   // tries to get the DISPID
   {
-    // positions for parameters received from Lua
-    const int table_param = lua_gettop(L)-1;
-    const int index_param = lua_gettop(L);
-
     bool found = lcom->getDISPID(L, field_name, &dispid);
 
     const char *stripped_name = NULL;
@@ -2043,7 +2048,7 @@ static int untyped_tagmeth_index(lua_State *L,
     case INVOKE_PROPERTYGET:
       {
         // pushes closure
-        lua_pushlightuserdata(L, (void *) lcom);
+        LuaBeans::pushReference(L, table_param);
         lua_pushnumber(L, dispid);
         lua_pushnumber(L, INVOKE_PROPERTYGET);
         lua_pushnumber(L, 0); // no funcdesc
@@ -2055,7 +2060,7 @@ static int untyped_tagmeth_index(lua_State *L,
     case INVOKE_PROPERTYPUT:
       {
         // pushes closure
-        lua_pushlightuserdata(L, (void *) lcom);
+        LuaBeans::pushReference(L, table_param);
         lua_pushnumber(L, dispid);
         lua_pushnumber(L, INVOKE_PROPERTYPUT);
         lua_pushnumber(L, 0); // no funcdesc
@@ -2067,7 +2072,7 @@ static int untyped_tagmeth_index(lua_State *L,
     default:
       {
         // pushes closure
-        lua_pushlightuserdata(L, (void *) lcom);
+        LuaBeans::pushReference(L, table_param);
         lua_pushnumber(L, dispid);
         lua_pushnumber(L, INVOKE_PROPERTYGET | INVOKE_FUNC);
         lua_pushnumber(L, 0); // no funcdesc
@@ -2182,7 +2187,7 @@ static int typed_tagmeth_index(lua_State *L,
       else if(funcinfo.propget->cParams > 0 || is_propget)
       {
         // pushes closure
-        lua_pushlightuserdata(L, (void *) lcom);
+        LuaBeans::pushReference(L, table_param);
         lua_pushnumber(L, funcinfo.propget->memid);
         lua_pushnumber(L, INVOKE_PROPERTYGET);
         lua_pushlightuserdata(L, (void *) funcinfo.propget);
@@ -2198,7 +2203,7 @@ static int typed_tagmeth_index(lua_State *L,
       {
         // property put with parameters
         // pushes closure
-        lua_pushlightuserdata(L, (void *) lcom);
+        LuaBeans::pushReference(L, table_param);
         lua_pushnumber(L, funcinfo.propput->memid);
         lua_pushnumber(L, funcinfo.propput->invkind);
         lua_pushlightuserdata(L, (void *) funcinfo.propput);
@@ -2211,7 +2216,7 @@ static int typed_tagmeth_index(lua_State *L,
     if(funcinfo.func && !is_propget && !is_propput)
     {
       // pushes closure
-      lua_pushlightuserdata(L, (void *) lcom);
+      LuaBeans::pushReference(L, table_param);
       lua_pushnumber(L, funcinfo.func->memid);
       lua_pushnumber(L, INVOKE_FUNC);
       lua_pushlightuserdata(L, (void *) funcinfo.func);

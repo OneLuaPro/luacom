@@ -27,7 +27,11 @@ const char TLUAOBJECT_POINTER_FIELD[] = "__TLUAOBJECT_pointer__";
 
 int tLuaObject::garbagecollect(lua_State *L)
 {
-  tLuaObject* lua_obj = (tLuaObject*)*(void **)lua_touserdata(L, -1);
+  void** reference = (void **)lua_touserdata(L, -1);
+  tLuaObject* lua_obj = (tLuaObject*)*reference;
+
+  // Finalizers of other objects can still use this one.
+  *reference = NULL;
 
   delete lua_obj;
 
@@ -41,10 +45,15 @@ tLuaObject* tLuaObject::getObject(lua_State *L, int pos)
   if(pos < 0)
     pos += lua_gettop(L) + 1;
 
+  // the self parameter may be missing or have another type
+  if(!lua_istable(L, pos))
+    return NULL;
+
   // gets lua object
   lua_pushstring(L, TLUAOBJECT_POINTER_FIELD);
   lua_rawget(L, pos);
-  tLuaObject* lua_obj = (tLuaObject*)*(void **)lua_touserdata(L, -1);
+  void** reference = (void **)lua_touserdata(L, -1);
+  tLuaObject* lua_obj = reference ? (tLuaObject*)*reference : NULL;
   lua_pop(L, 1);
 
   LUASTACK_CLEAN(L, 0);
@@ -58,6 +67,13 @@ int tLuaObject::generic_index(lua_State *L)
 
   // gets the field name
   tStringBuffer field_name(lua_tostring(L, index_index_param));
+
+  if(lua_obj == NULL)
+    return 0;
+
+  // only names can be methods
+  if(field_name.getBuffer() == NULL)
+    return lua_obj->index(L);
 
   // finds in the method table
   tMethodType method_type;
