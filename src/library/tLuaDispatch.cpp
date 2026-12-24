@@ -343,6 +343,7 @@ tLuaDispatch::Invoke(
       retval = method(
         funcinfo[index].name,
         funcinfo[index].funcdesc,
+        lcid,
         pdispparams,
         pvarResult,
         pexcepinfo,
@@ -361,6 +362,7 @@ tLuaDispatch::Invoke(
         retval = method(
           funcinfo[index].name,
           funcinfo[index].funcdesc,
+          lcid,
           pdispparams,
           pvarResult,
           pexcepinfo,
@@ -804,6 +806,7 @@ HRESULT tLuaDispatch::propertyput(const char* name,
 // note: does not restore Lua stack
 HRESULT tLuaDispatch::method(const char* name,
                              FUNCDESC* funcdesc,
+                             LCID lcid,
                              DISPPARAMS *pdispparams,
                              VARIANT *pvarResult,
                              EXCEPINFO *pexcepinfo,
@@ -832,7 +835,8 @@ HRESULT tLuaDispatch::method(const char* name,
   typehandler->pushLuaArgs(
     L,
     pdispparams,
-    funcdesc);
+    funcdesc,
+    lcid ? lcid : LOCALE_USER_DEFAULT);
 
   // call Lua function
   tStringBuffer errmsg;

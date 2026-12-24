@@ -21,6 +21,7 @@ extern "C"
 #include <stdio.h>
 #include <vector>
 #include <exception>
+#include <string>
 
 #include "tLuaCOMTypeHandler.h"
 #include "tLuaCOM.h"
@@ -58,6 +59,14 @@ void callLuaFunction(lua_State* L, int arguments, int results)
   tStringBuffer error;
   if(luaCompat_call(L, arguments, results, error) != 0)
     TYPECONV_ERROR(error.getBuffer() ? error.getBuffer() : "Lua conversion failed");
+}
+
+void unknownType(const char* name)
+{
+  std::string message("Unknown Type \"");
+  message += name;
+  message += "\" of a table.";
+  TYPECONV_ERROR(message.c_str());
 }
 
 void getLuaTableValue(lua_State* L, int index)
@@ -522,6 +531,30 @@ void setDecimalVariant(VARIANTARG& varg, const ULONG magnitude[3],
   varg.vt = VT_DECIMAL;
 }
 
+// Converts with the given language. Only dates always use the format of the
+// user, because LuaCOM returns them as text in this format.
+HRESULT changeType(VARIANTARG* dest, VARIANTARG* src, VARTYPE vt,
+                   LCID locale)
+{
+  if(vt == VT_DATE || (src->vt & ~VT_BYREF) == VT_DATE)
+    locale = LOCALE_USER_DEFAULT;
+  return VariantChangeTypeEx(dest, src, locale, 0, vt);
+}
+
+// {Type="error"}: a code like 0x80020004, also as negative number.
+SCODE luaValueToErrorCode(lua_State* L, int index)
+{
+  if(lua_isnil(L, index))
+    return S_OK;
+
+  const lua_Number number = lua_tonumber(L, index);
+  if(!lua_isnumber(L, index) || !(number >= -2147483648.0) ||
+     number > 4294967295.0 ||
+     static_cast<lua_Number>(static_cast<LONGLONG>(number)) != number)
+    TYPECONV_ERROR("error values must be integers of 32 bits.");
+  return static_cast<SCODE>(static_cast<ULONG>(static_cast<LONGLONG>(number)));
+}
+
 // {Type="decimal"}: strings and Lua integers are converted exactly, other
 // numbers through a double.
 void luaValueToDecimal(lua_State* L, int index, VARIANTARG& varg)
@@ -705,6 +738,51 @@ void tLuaCOMTypeHandler::setConversion(int dates, int decimals)
 {
   date_format = dates;
   decimal_format = decimals;
+}
+
+/**
+  Reads luacom.config.locale: the language in which the called program takes
+  text, such as the formulas of Excel, and in which LuaCOM converts numbers
+  from and to text. English (United States) is the default, because Office
+  expects it on every computer. The language of Windows makes the same script
+  work on one computer and fail on another.
+*/
+LCID tLuaCOMTypeHandler::readLocale(lua_State* L)
+{
+  LCID locale = MAKELCID(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                         SORT_DEFAULT);
+  bool valid = true;
+
+  luaCompat_moduleGet(L, MODULENAME, LUACOM_LOCALE);
+  if(lua_type(L, -1) == LUA_TSTRING)
+  {
+    const char* name = lua_tostring(L, -1);
+    if(strcmp(name, "system") == 0)
+      locale = LOCALE_SYSTEM_DEFAULT;
+    else if(strcmp(name, "user") == 0)
+      locale = LOCALE_USER_DEFAULT;
+    else
+      valid = false;
+  }
+  else if(lua_type(L, -1) == LUA_TNUMBER)
+  {
+    // A locale identifier has 20 bits, the others are reserved.
+    const lua_Number number = lua_tonumber(L, -1);
+    valid = number >= 0 && number <= 0xFFFFF;
+    if(valid)
+    {
+      locale = static_cast<LCID>(number);
+      valid = static_cast<lua_Number>(locale) == number;
+    }
+  }
+  else
+    valid = lua_isnil(L, -1);
+  lua_pop(L, 1);
+
+  if(!valid)
+    LUACOM_ERROR("luacom.config.locale must be \"system\", \"user\", "
+                 "a locale identifier or nil.");
+  return locale;
 }
 
 int tLuaCOMTypeHandler::dateFormat(lua_State* L)
@@ -1081,6 +1159,9 @@ void tLuaCOMTypeHandler::com2luaImpl(lua_State* L, ConversionContext& context)
             lua_pushstring(L, "Type");
             lua_pushstring(L, "error");
             lua_settable(L, -3);
+            lua_pushstring(L, "Value");
+            lua_pushinteger(L, varg.scode);
+            lua_settable(L, -3);
         }
   else
           lua_pushnil(L);
@@ -1455,6 +1536,8 @@ void tLuaCOMTypeHandler::lua2com(lua_State* L, stkIndex luaval, VARIANTARG& varg
                 break;
               }
             }
+            if(vtarr == VT_EMPTY)
+              unknownType(vtype);
             safearray_lua2com(L, lua_gettop(L), varg, vtarr);
           } else if(strcmp(vtype, "float") == 0) {
             varg.vt = VT_R4;
@@ -1550,13 +1633,14 @@ void tLuaCOMTypeHandler::lua2com(lua_State* L, stkIndex luaval, VARIANTARG& varg
             varg.vt = VT_NULL;
           } else if(strcmp(vtype, "error") == 0) {
             varg.vt = VT_ERROR;
-            varg.scode = (SCODE)lua_tonumber(L, -1);
+            varg.scode = luaValueToErrorCode(L, -1);
           } else if(strcmp(vtype, "bool") == 0) {
             varg.vt = VT_BOOL;
             varg.boolVal = lua_toboolean(L, -1) ? VARIANT_TRUE : VARIANT_FALSE;
-          } else {
+          } else if(strcmp(vtype, "empty") == 0) {
             varg.vt = VT_EMPTY;
-          }
+          } else
+            unknownType(vtype);
         }
         else { // maybe a date?
           int isdate = 0;
@@ -1936,7 +2020,7 @@ void tLuaCOMTypeHandler::fillDispParams(lua_State* L,
       else // byref (note: optout => byref)
       {
         initByRefParam(&r_rgvarg[i], type, true);
-        toByRefParam(var.value, &r_rgvarg[i]);
+        toByRefParam(L, var.value, &r_rgvarg[i]);
         var.detach();
       }
 
@@ -2043,11 +2127,13 @@ bool tLuaCOMTypeHandler::acceptsArguments(const FUNCDESC* pFuncDesc,
 /**
   Pushes onto Lua stack representations of non-"out" parameters of DISPPARAMS.
   This can be used to marshall arguments of a COM method into a Lua function.
-  acceptsArguments() must be true for these parameters.
+  acceptsArguments() must be true for these parameters. `locale` is the
+  language of the caller.
 */
 void tLuaCOMTypeHandler::pushLuaArgs(lua_State* L,
                                      DISPPARAMS* pDispParams,
-                                     const FUNCDESC* pFuncDesc)
+                                     const FUNCDESC* pFuncDesc,
+                                     LCID locale)
 {
   HRESULT hr = S_OK;
 
@@ -2114,7 +2200,7 @@ void tLuaCOMTypeHandler::pushLuaArgs(lua_State* L,
       else if(!V_ISARRAY(&var.value))
       {
         // coerces value to the expected scalar type
-        Coerce(var.value, var.value, (tdesc.vt & ~VT_BYREF));
+        Coerce(var.value, var.value, (tdesc.vt & ~VT_BYREF), locale);
       }
 
       com2lua(L, var.value, (tdesc.vt & ~VT_BYREF) == VT_VARIANT);
@@ -2193,7 +2279,7 @@ void tLuaCOMTypeHandler::setOutValues(lua_State* L,
 
         if(varg.vt & VT_BYREF)
         {
-          toByRefParam(var.value, &varg);
+          toByRefParam(L, var.value, &varg);
           var.detach();
         }
         else
@@ -2226,7 +2312,7 @@ void tLuaCOMTypeHandler::setOutValues(lua_State* L,
         else
           lua2com(L, outvalue, var.value, (varg.vt & ~VT_BYREF));
 
-        toByRefParam(var.value, &varg);
+        toByRefParam(L, var.value, &varg);
         var.detach();
       }
 
@@ -2265,7 +2351,8 @@ SAFEARRAYBOUND* tLuaCOMTypeHandler::getRightOrderedBounds(
 void tLuaCOMTypeHandler::put_in_array(SAFEARRAY* safearray,
                          VARIANT var,
                          long* indices,
-                         VARTYPE vt
+                         VARTYPE vt,
+                         LCID locale
                          )
 {
   HRESULT hr = S_OK;
@@ -2282,7 +2369,7 @@ void tLuaCOMTypeHandler::put_in_array(SAFEARRAY* safearray,
 
   try
   {
-  Coerce(var_value, var_value, vt);
+  Coerce(var_value, var_value, vt, locale);
 
   switch(vt)
   {
@@ -2505,6 +2592,8 @@ void tLuaCOMTypeHandler::safearray_lua2com(lua_State* L,
     return;
   }
 
+  const LCID locale = readLocale(L);
+
   // create variables
   unsigned long i = 0;
   const unsigned long dimensions = luavector.get_Dimensions();
@@ -2548,7 +2637,7 @@ void tLuaCOMTypeHandler::safearray_lua2com(lua_State* L,
       lua2com(L, luaval, var_value, vt);
 
       // put in array
-      put_in_array(safearray, var_value, indices, vt);
+      put_in_array(safearray, var_value, indices, vt, locale);
 
       VariantClear(&var_value);
     }
@@ -3032,7 +3121,7 @@ void tLuaCOMTypeHandler::initByRefParam(VARIANTARG* pvarg, VARTYPE vt, bool allo
   pvarg->vt = vt | VT_BYREF;
 }
 
-void tLuaCOMTypeHandler::toByRefParam(VARIANT &var_source, VARIANTARG* pvarg_dest)
+void tLuaCOMTypeHandler::toByRefParam(lua_State* L, VARIANT &var_source, VARIANTARG* pvarg_dest)
 {
   CHECKPARAM(pvarg_dest);
   CHECKPRECOND(!(var_source.vt & VT_BYREF));
@@ -3054,7 +3143,7 @@ void tLuaCOMTypeHandler::toByRefParam(VARIANT &var_source, VARIANTARG* pvarg_des
   if(!(vt_dest & VT_ARRAY))
   {
     HRESULT hr =
-      VariantChangeType(&var_source, &var_source, 0, vt_dest);
+      changeType(&var_source, &var_source, vt_dest, readLocale(L));
 
     CHK_COM_CODE(hr);
   }
@@ -3122,8 +3211,10 @@ long tLuaCOMTypeHandler::VariantSize(VARTYPE vt)
 
 /**
   Converts VARIANT to type `vt`.  Reads from `src` and writes to `dest`.
+  `locale` is the language of numbers inside of texts.
 */
-void tLuaCOMTypeHandler::Coerce(VARIANTARG &dest, VARIANTARG src, VARTYPE vt)
+void tLuaCOMTypeHandler::Coerce(VARIANTARG &dest, VARIANTARG src, VARTYPE vt,
+                                LCID locale)
 {
   if(vt == VT_VARIANT)
   {
@@ -3132,7 +3223,7 @@ void tLuaCOMTypeHandler::Coerce(VARIANTARG &dest, VARIANTARG src, VARTYPE vt)
 
   VARIANTARG converted;
   VariantInit(&converted);
-  HRESULT hr = VariantChangeType(&converted, &src, 0, vt);
+  HRESULT hr = changeType(&converted, &src, vt, locale);
   if(FAILED(hr))
   {
     VariantClear(&converted);

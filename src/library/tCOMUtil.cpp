@@ -90,10 +90,7 @@ ITypeInfo *tCOMUtil::GetCoClassTypeInfo(IDispatch* pdisp, CLSID clsid)
 ITypeInfo *tCOMUtil::GetCoClassTypeInfo(ITypeLib *typelib,
                                         const char *coclassname)
 {
-  wchar_t* wcCoClass = (wchar_t*) 
-    malloc( (strlen(coclassname) + 1) * sizeof(wchar_t));
-
-  mbstowcs(wcCoClass, coclassname, strlen(coclassname)+1);
+  BSTR wcCoClass = tUtil::string2bstr(coclassname);
 
   const short max_typeinfos = 1000;
 
@@ -104,8 +101,7 @@ ITypeInfo *tCOMUtil::GetCoClassTypeInfo(ITypeLib *typelib,
   HRESULT hr = typelib->FindName(wcCoClass, 0, 
     typeinfos, dumb, &number);
 
-  free(wcCoClass);
-  wcCoClass = NULL;
+  SysFreeString(wcCoClass);
 
   // a interface especificada nao existe nesta TypeLib
   if(FAILED(hr) || number == 0)
@@ -316,9 +312,7 @@ ITypeInfo *tCOMUtil::GetDispatchTypeInfo(IDispatch* pdisp)
 ITypeInfo *tCOMUtil::GetInterfaceTypeInfo(ITypeLib* typelib,
                                           const char *interface_name)
 {
-  wchar_t* wcInterface = (wchar_t*) 
-      malloc( (strlen(interface_name) + 1) * sizeof(wchar_t));
-  mbstowcs(wcInterface, interface_name, strlen(interface_name)+1);
+  BSTR wcInterface = tUtil::string2bstr(interface_name);
 
   const int max_typeinfos = 30;
 
@@ -329,8 +323,7 @@ ITypeInfo *tCOMUtil::GetInterfaceTypeInfo(ITypeLib* typelib,
   HRESULT hr = typelib->FindName(wcInterface, 0, 
     typeinfos, dumb, (unsigned short *) &number);
 
-  free(wcInterface);
-  wcInterface = NULL;
+  SysFreeString(wcInterface);
 
   // a interface especificada nao existe nesta TypeLib
   if(FAILED(hr) || number == 0)
@@ -402,14 +395,11 @@ ITypeLib *tCOMUtil::LoadTypeLibByName(const char *pcFilename)
 {
   HRESULT hr;
   ITypeLib *ptlib = NULL;
-  wchar_t *wcFilename = new wchar_t[strlen(pcFilename)+1];
-
-  mbstowcs(wcFilename, pcFilename, strlen(pcFilename)+1);
+  BSTR wcFilename = tUtil::string2bstr(pcFilename);
 
   hr = LoadTypeLibEx(wcFilename, REGKIND_NONE, &ptlib);
 
-  delete[] wcFilename;
-  wcFilename = NULL;
+  SysFreeString(wcFilename);
 
   if(FAILED(hr))
     return NULL;
@@ -613,30 +603,17 @@ HRESULT tCOMUtil::ProgID2CLSID(CLSID *pClsid, const char *ProgID)
   
   // tests whether we already have a CLSID
 
-  wchar_t* wcProgId = NULL;
   HRESULT hr = S_OK;
+  BSTR wcProgId = tUtil::string2bstr(ProgID);
 
   if(ProgID[0] == '{')
   {
-    wcProgId = (wchar_t*) malloc( (strlen(ProgID) + 1) * sizeof(wchar_t));
-    mbstowcs(wcProgId, ProgID, strlen(ProgID)+1);
-
     hr = CLSIDFromString(wcProgId, pClsid);
-
-    free(wcProgId);
-    wcProgId = NULL;
-
-    return hr;
   }
+  else
+    hr = CLSIDFromProgID(wcProgId, pClsid);
 
-  /* converte ProgID para OLESTR */
-  wcProgId = (wchar_t*) malloc( (strlen(ProgID) + 1) * sizeof(wchar_t));
-  mbstowcs(wcProgId, ProgID, strlen(ProgID)+1);
-
-  hr = CLSIDFromProgID(wcProgId, pClsid);
-
-  free(wcProgId);
-  wcProgId = NULL;
+  SysFreeString(wcProgId);
 
   return hr;
 }

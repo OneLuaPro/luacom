@@ -106,6 +106,7 @@ protected:
   HRESULT method(
     const char* name,
     FUNCDESC* funcdesc,
+    LCID lcid,
     DISPPARAMS *pdispparams,
     VARIANT *pvarResult,
     EXCEPINFO *pexcepinfo,

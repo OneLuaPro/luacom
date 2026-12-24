@@ -103,6 +103,26 @@ do
   assert(received.n == 1 and received[1][1] == 7)
 end
 
+-- Error codes have 32 bits and can be written with or without a sign. They
+-- come back in a form that can be passed on.
+do
+  local received
+  local vararg = implement {Test_vararg = function(_, ...)
+    received = table.pack(...)
+  end}
+  local original_variants = luacom.TableVariants
+  luacom.TableVariants = true
+  for _, code in ipairs {0x80020004, -2147352572, 5, 0} do
+    vararg:Test_vararg({Type = "error", Value = code}, {Type = "empty"})
+    local value = received[1]
+    assert(value.Type == "error" and received[2].Type == "empty")
+    assert(value.Value % 0x100000000 == code % 0x100000000)
+    vararg:Test_vararg(value)
+    assert(received[1].Value == value.Value)
+  end
+  luacom.TableVariants = original_variants
+end
+
 -- Optional parameters arrive, also without the attribute "in".
 do
   local received
@@ -151,6 +171,24 @@ do
 end
 for _, value in ipairs {true, {}, 5} do
   assert_error("Type", luacom.RoundTrip, {Type = value, Value = 1})
+end
+
+-- Names and paths can have characters outside of ASCII.
+do
+  local source = assert(io.open(typelib_name, "rb"))
+  local name = os.tmpname() .. "-\195\156mlaut.tlb"
+  local target = assert(io.open(name, "wb"))
+  target:write(source:read("a"))
+  target:close()
+  source:close()
+  local typelib = assert(luacom.LoadTypeLibrary(name))
+  assert(typelib:GetTypeInfoCount() > 0)
+  typelib = nil
+  collect()
+  os.remove(name)
+  local named = implement {Quit = function() end}
+  assert(luacom.isMember(named, "Quit"))
+  assert(not luacom.isMember(named, "Gr\195\182\195\159e"))
 end
 
 -- Percent signs in a message are not placeholders in the log.

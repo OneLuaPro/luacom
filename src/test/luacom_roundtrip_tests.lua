@@ -77,6 +77,36 @@ for _, value in ipairs({
   assert_integer(roundtrip_variant(value[1], tostring(value[3])), value[3])
 end
 
+-- Numbers in texts follow luacom.config.locale and not the language of Windows.
+do
+  local original_locale = luacom.config.locale
+  local function convert(kind, value)
+    return luacom.RoundTrip({Type = "array of " .. kind, Value = {value}})[1]
+  end
+  luacom.config.locale = nil
+  assert(convert("double", "1.25") == 1.25)
+  assert(convert("string", 1.25) == "1.25")
+  luacom.config.locale = 1031
+  assert(convert("double", "1,25") == 1.25)
+  assert(convert("string", 1.25) == "1,25")
+  luacom.config.locale = original_locale
+end
+
+-- An unknown name of a type is an error and not an empty value.
+assert(luacom.RoundTrip({Type = "empty"}) == nil)
+config.abort_on_API_error = true
+for _, bad in ipairs {
+  {Type = "Double", Value = 1.5}, {Type = "date", Value = 1},
+  {Type = "array of Double", Value = {1.5}}, {Type = "", Value = 1},
+  {Type = "error", Value = 1.5}, {Type = "error", Value = 0x100000000},
+  {Type = "error", Value = "text"}
+} do
+  local ok, message = pcall(luacom.RoundTrip, bad)
+  assert(not ok and message:find(bad.Type == "error" and "32 bits" or
+    'Unknown Type "' .. bad.Type .. '"', 1, true), message)
+end
+config.abort_on_API_error = original_abort_on_api_error
+
 local integer_array = luacom.RoundTrip({Type = "array of int4", Value = {-1, 2}})
 assert_integer(integer_array[1], -1)
 assert_integer(integer_array[2], 2)

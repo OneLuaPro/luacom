@@ -1427,8 +1427,13 @@ table can be describing a variant. A table is a variant if it has a
 for \verb+Type+ are \verb+string+, \verb+bool+, \verb+error+,
 \verb+null+, \verb+currency+, \verb+decimal+, \verb+double+,
 \verb+float+, \verb+int8+, \verb+uint8+, \verb+int4+, \verb+uint4+,
-\verb+int2+, \verb+uint2+, \verb+int1+, \verb+uint1+, \verb+int+, and
-\verb+uint+. Each corresponds to a variant type.
+\verb+int2+, \verb+uint2+, \verb+int1+, \verb+uint1+, \verb+int+,
+\verb+uint+, and \verb+empty+. Each corresponds to a variant type.
+\verb+array+ stands for an array of variants, and \verb+array of+
+followed by one of these names, as in \verb+"array of double"+, for an
+array of values of this type. Any other name is a conversion error. The
+value of an \verb+error+ is an integer such as \verb+0x80020004+, which
+tells most programs that an argument was omitted.
 
 If the table is not describing a variant, then it may be describing
 a date. A table is a date if it has one of those fields: \verb+Day+,
@@ -1496,10 +1501,9 @@ error. A \ident{DECIMAL} value holds at most 29 significant digits. The
 API function \verb+SetConversion+ sets the format for one object.
 
 When converting a value to \com\ where a \ident{CURRENCY} is expected,
-\luacom\ accepts both numbers and strings formatted using the current
-locale for currency values. Notice that this is highly dependent on
-the configuration and \luacom\ just uses the VARIANT conversion
-functions. The table forms \verb+{Type="decimal", Value=v}+ and
+\luacom\ accepts both numbers and strings. It reads the strings in the
+language of \ident{config.locale} (section \ref{sect:locale}) with the
+VARIANT conversion functions. The table forms \verb+{Type="decimal", Value=v}+ and
 \verb+{Type="currency", Value=v}+ convert a string exactly: an optional
 sign, digits, and optionally a point followed by digits, with at most 28
 decimals for \ident{DECIMAL} and 4 for \ident{CURRENCY}. Any other
@@ -1537,7 +1541,10 @@ of the table form are Lua integers. The API function
 \label{sect:locale}
 
 With each call \luacom\ tells the \com\ object in which language
-(locale) it writes numbers, dates and names inside of texts. The default
+(locale) it writes numbers, dates and names inside of texts. \luacom\
+itself uses this language when it has to convert a number to text or
+text to a number, for example the text \verb+"1.25"+ in an
+\verb+"array of double"+. The default
 is English (United States), locale identifier 1033, on every computer.
 So the same script works with any language of Windows. \ident{Excel}
 is the program where this matters most:
@@ -1577,9 +1584,9 @@ Any other value is an error at the next call. The setting applies to all
 changed at any time.
 
 The language also decides how a program like \ident{Excel} reads a date
-or a number that arrives as text. \luacom\ itself does not use this
-setting: by default it still gives \ident{DATE} values to \lua\ as text
-in the format of the user. Such a text, for example
+or a number that arrives as text. Only for dates \luacom\ itself does not
+use this setting: by default it gives \ident{DATE} values to \lua\ as text
+in the format of the user, and also reads them in this format. Such a text, for example
 \verb+"23.12.2026"+, should not be written back to \ident{Excel},
 because it is not a date in English, or one with day and month
 exchanged. Set \verb+DateFormat+ to \verb+"table"+ instead. The table

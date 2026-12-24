@@ -24,6 +24,8 @@ public:
     DISPPARAMS* pDispParams,
     stkIndex outvalue);
 
+  static LCID readLocale(lua_State* L);
+
   static bool acceptsArguments(
     const FUNCDESC* pFuncDesc,
     const DISPPARAMS* pDispParams);
@@ -31,7 +33,8 @@ public:
   void pushLuaArgs(
     lua_State* L, 
     DISPPARAMS* pDispParams,
-    const FUNCDESC* pFuncDesc
+    const FUNCDESC* pFuncDesc,
+    LCID locale
     );
 
   void fillDispParams(
@@ -95,7 +98,8 @@ protected:
   void put_in_array(SAFEARRAY* safearray,
                     VARIANT var_value,
                     long* indices,
-                    VARTYPE vt);
+                    VARTYPE vt,
+                    LCID locale);
 
   bool inc_indices(long *indices,
                    SAFEARRAYBOUND *bounds,
@@ -104,10 +108,10 @@ protected:
   SAFEARRAYBOUND* getRightOrderedBounds(SAFEARRAYBOUND *bounds, 
                                         unsigned long num_dimensions);
 
-  void Coerce(VARIANTARG& dest, VARIANTARG src, VARTYPE vt);
+  void Coerce(VARIANTARG& dest, VARIANTARG src, VARTYPE vt, LCID locale);
   long VariantSize(VARTYPE vt);
   static TYPEDESC processSAFEARRAY(ITypeInfo* typeinfo, TYPEDESC& tdesc);
-  void toByRefParam(VARIANT& var_source, VARIANTARG * pvarg_dest);
+  void toByRefParam(lua_State* L, VARIANT& var_source, VARIANTARG * pvarg_dest);
   void initByRefParam(VARIANTARG* pvarg, VARTYPE vt, bool alloc_memory = true);
   void pushIUnknown(lua_State* L, IUnknown *punk);
   bool isIUnknown(lua_State* L, stkIndex value);
