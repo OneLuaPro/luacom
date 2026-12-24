@@ -1284,6 +1284,17 @@ obj = luacom.ImplInterface(implementation, "TEST.Test", ITest)
 r1, r2, r3 = obj:TestShort(1,2)
 \end{verbatim}
 
+  The first return value is always the return value of the \com\
+  method, even when the caller does not use it. An output value is
+  stored in the variable that the caller has passed; it is lost when
+  the caller passes a constant or an expression instead.
+
+  A method with a variable number of parameters (\texttt{vararg} in the
+  type library) receives all further arguments one by one, as a \lua\
+  function with \texttt{...} does. When the caller passes more arguments
+  than the method has parameters, it gets the error
+  \texttt{DISP\_E\_BADPARAMCOUNT} and the \lua\ function is not called.
+
 
 
 \subsection{Exception Handling}
@@ -2059,11 +2070,6 @@ version, and information about future relaxation of this restrictions.
 \item \luacom\ currently supports only exposes COM objects as ``single
 use'' objects. That might be circumvented by exposing many times the
 same object. This restriction might be removed under request;
-
-\item \luacom\ doesn't support \com\ methods with variable number of
-parameters. This could be circumvented passing the optional parameters
-inside a table, but this hasn't been tested. This may be implemented
-under request;
 
 \item \luacom\ doesn't provide access to \com\ interfaces that don't
 inherit from the \idispatch\ interface. That is, only Automation objects

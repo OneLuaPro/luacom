@@ -24,10 +24,14 @@ public:
     DISPPARAMS* pDispParams,
     stkIndex outvalue);
 
+  static bool acceptsArguments(
+    const FUNCDESC* pFuncDesc,
+    const DISPPARAMS* pDispParams);
+
   void pushLuaArgs(
     lua_State* L, 
     DISPPARAMS* pDispParams,
-    const ELEMDESC* pElemDesc
+    const FUNCDESC* pFuncDesc
     );
 
   void fillDispParams(

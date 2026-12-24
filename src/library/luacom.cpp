@@ -1638,27 +1638,37 @@ int luacom_CreateLuaCOM(lua_State* L)
   return reportLuaCOMCall<luacom_CreateLuaCOMImpl, true>(L);
 }
 
+// Calls the function at the bottom of the stack with the arguments above it
+// and keeps them for the next call. Leaves a message on the stack on failure.
+static bool callMessageLoopCallback(lua_State *L)
+{
+  const int count = lua_gettop(L);
+  if(count == 0)
+    return true;
+
+  luaL_checkstack(L, count, NULL);
+  for(int i = 1; i <= count; i++)
+    lua_pushvalue(L, i);
+
+  tStringBuffer err;
+  if(luaCompat_call(L, count - 1, 0, err)) {
+    lua_pushstring(L, err ? (const char*)err : "Lua message-loop callback failed");
+    return false;
+  }
+  return true;
+}
+
 static int luacom_StartMessageLoopImpl(lua_State *L)
 {
   MSG msg;
-  if(lua_gettop(L) > 0) {
-    tStringBuffer err;
-    if(luaCompat_call(L, lua_gettop(L)-1, 0, err)) {
-      lua_pushstring(L, err ? (const char*)err : "Lua message-loop callback failed");
-      return -1;
-    }
-  }
+  if(!callMessageLoopCallback(L))
+    return -1;
   while (GetMessage(&msg, NULL, 0, 0))
   {
     TranslateMessage(&msg);
     DispatchMessage(&msg);
-    if(lua_gettop(L) > 0) {
-      tStringBuffer err;
-      if(luaCompat_call(L, lua_gettop(L)-1, 0, err)) {
-        lua_pushstring(L, err ? (const char*)err : "Lua message-loop callback failed");
-        return -1;
-      }
-    }
+    if(!callMessageLoopCallback(L))
+      return -1;
   }
   return 0;
 }

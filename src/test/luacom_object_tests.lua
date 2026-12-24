@@ -85,6 +85,57 @@ do
   assert(results[results.n] == nil)
 end
 
+-- A method with a variable number of parameters receives every argument.
+do
+  local received
+  local vararg = implement {Test_vararg = function(_, ...)
+    received = table.pack(...)
+  end}
+  local arguments = {{1, 2}, "text", 2.5, true}
+  for i = 5, 300 do
+    arguments[i] = i
+  end
+  vararg:Test_vararg(table.unpack(arguments))
+  assert(received.n == 300 and received[1][2] == 2)
+  assert(received[2] == "text" and received[3] == 2.5)
+  assert(received[4] == true and received[300] == 300)
+  vararg:Test_vararg({7})
+  assert(received.n == 1 and received[1][1] == 7)
+end
+
+-- Optional parameters arrive, also without the attribute "in".
+do
+  local received
+  local optional = implement({test_optional = function(_, ...)
+    received = table.pack(...)
+    return 1
+  end}, "ITest1")
+  assert(optional:test_optional(3, 4, "text") == 1)
+  assert(received[1] == 3 and received[2] == 4 and received[3] == "text")
+  assert(optional:test_optional(3) == 1)
+  assert(received[1] == 3 and received[2] == nil and received[3] == nil)
+end
+
+-- Return value and outputs are released after the call.
+do
+  local alive = setmetatable({}, {__mode = "k"})
+  local function new()
+    local methods = {Quit = function() end}
+    alive[methods] = true
+    return implement(methods)
+  end
+  local source = implement {prop1 = new, Children = new}
+  local converter = implement({
+    TestIDispatch = function() return new(), new(), new() end
+  }, "IDataConversionTest")
+  for _ = 1, 10 do
+    assert(source.prop1 and source:Children())
+    assert(select("#", converter:TestIDispatch(source, source)) == 3)
+  end
+  collect()
+  assert(next(alive) == nil, "an object was not released")
+end
+
 -- Mistakes in a script are errors and do not end the program.
 do
   local typelib = assert(luacom.LoadTypeLibrary(typelib_name))

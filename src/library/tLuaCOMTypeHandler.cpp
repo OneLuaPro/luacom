@@ -1657,14 +1657,24 @@ bool tLuaCOMTypeHandler::setRetval(lua_State* L,
   {
     lua2com(L, luaval, varg.value, funcdesc->elemdescFunc.tdesc.vt);
 
-    initByRefParam(pvarg_retval, VT_VARIANT);
-    toByRefParam(varg.value, pvarg_retval);
+    // the caller owns the value; the old contents are undefined
+    *pvarg_retval = varg.value;
     varg.detach();
   }
   else
     return false;
 
   return true;
+}
+
+
+// Number of parameters with a description. The last parameter of a method with
+// a variable number of arguments describes an array of all further arguments,
+// but callers like VBScript pass them one by one.
+static unsigned int describedParams(const FUNCDESC* pFuncDesc)
+{
+  const unsigned int count = pFuncDesc->cParams;
+  return (pFuncDesc->cParamsOpt == -1 && count > 0) ? count - 1 : count;
 }
 
 
@@ -1676,14 +1686,20 @@ bool tLuaCOMTypeHandler::setRetval(lua_State* L,
 */
 int tLuaCOMTypeHandler::pushOutValues(lua_State* L, const DISPPARAMS& dispparams, const FUNCDESC* pfuncdesc)
 {
-  CHECKPRECOND(!pfuncdesc || dispparams.cArgs == pfuncdesc->cParams);
+  // Further arguments of a method with a variable number of arguments have
+  // no description, like all arguments without type information.
+  const unsigned num_described = pfuncdesc ? describedParams(pfuncdesc) : 0;
+  CHECKPRECOND(dispparams.cArgs >= num_described);
+
+  if(!lua_checkstack(L, static_cast<int>(dispparams.cArgs) + LUA_MINSTACK))
+    CHK_COM_CODE(E_OUTOFMEMORY);
 
   // Iterate over parameters.
   int num_pushed_values = 0;
   for(unsigned i = 0; i < dispparams.cArgs; i++)
   {
     VARIANTARG& varg = dispparams.rgvarg[dispparams.cArgs - i - 1];
-    bool isout = (pfuncdesc &&
+    bool isout = (i < num_described &&
       ((pfuncdesc->lprgelemdescParam[i].paramdesc.wParamFlags & PARAMFLAG_FOUT) != 0)) ||
        ((varg.vt & VT_BYREF) != 0);
     if (isout)
@@ -1971,52 +1987,103 @@ void tLuaCOMTypeHandler::fillDispParams(lua_State* L,
 }
 
 
+// Number of positions up to the last argument, including omitted ones
+// before a named argument.
+static unsigned int countPositions(const DISPPARAMS* pDispParams)
+{
+  unsigned int count = pDispParams->cArgs;
+  for(unsigned int i = 0; i < pDispParams->cNamedArgs; i++)
+  {
+    const DISPID name = pDispParams->rgdispidNamedArgs[i];
+    if(name >= 0 && static_cast<unsigned int>(name) >= count)
+      count = static_cast<unsigned int>(name) + 1;
+  }
+  return count;
+}
+
+
+// Finds the argument for a position: rgvarg holds the named arguments first,
+// then the positional ones in reverse order. Returns -1 if it was omitted.
+static int findArgument(const DISPPARAMS* pDispParams, unsigned int arg)
+{
+  if(arg < pDispParams->cArgs - pDispParams->cNamedArgs)
+    return pDispParams->cArgs - arg - 1;
+
+  for(unsigned int i = 0; i < pDispParams->cNamedArgs; i++)
+  {
+    if(pDispParams->rgdispidNamedArgs[i] == static_cast<DISPID>(arg))
+      return i;
+  }
+  return -1;
+}
+
+
+/**
+  Tests whether a method has a parameter for each argument of a call.
+*/
+bool tLuaCOMTypeHandler::acceptsArguments(const FUNCDESC* pFuncDesc,
+                                          const DISPPARAMS* pDispParams)
+{
+  if(pDispParams->cNamedArgs > pDispParams->cArgs)
+    return false;
+
+  // A name is the position of a parameter in the description.
+  for(unsigned int i = 0; i < pDispParams->cNamedArgs; i++)
+  {
+    const DISPID name = pDispParams->rgdispidNamedArgs[i];
+    if(name < 0 || name >= pFuncDesc->cParams)
+      return false;
+  }
+
+  return pFuncDesc->cParamsOpt == -1 ||
+    pDispParams->cArgs <= static_cast<unsigned int>(pFuncDesc->cParams);
+}
+
+
 /**
   Pushes onto Lua stack representations of non-"out" parameters of DISPPARAMS.
   This can be used to marshall arguments of a COM method into a Lua function.
+  acceptsArguments() must be true for these parameters.
 */
 void tLuaCOMTypeHandler::pushLuaArgs(lua_State* L,
                                      DISPPARAMS* pDispParams,
-                                     const ELEMDESC* pElemDesc)
+                                     const FUNCDESC* pFuncDesc)
 {
   HRESULT hr = S_OK;
 
-  const unsigned int first_named_param =
-    pDispParams->cArgs - pDispParams->cNamedArgs;
+  const ELEMDESC* pElemDesc = pFuncDesc->lprgelemdescParam;
+  const unsigned int num_described = describedParams(pFuncDesc);
+  const unsigned int num_positions = countPositions(pDispParams);
 
-  for(unsigned int arg = 0; arg < pDispParams->cArgs; arg++)
+  if(!lua_checkstack(L, static_cast<int>(num_positions) + LUA_MINSTACK))
+    CHK_COM_CODE(E_OUTOFMEMORY);
+
+  for(unsigned int arg = 0; arg < num_positions; arg++)
   {
+    const int index = findArgument(pDispParams, arg);
+
+    if(arg >= num_described) // further argument, without a description
+    {
+      VariantValue var;
+      if(index != -1 && pDispParams->rgvarg[index].vt != VT_ERROR)
+        CHK_COM_CODE(VariantCopyInd(&var.value, &pDispParams->rgvarg[index]));
+
+      com2lua(L, var.value, true);
+      continue;
+    }
+
     const USHORT& wParamFlags = pElemDesc[arg].paramdesc.wParamFlags;
     const TYPEDESC tdesc = processTYPEDESC(m_typeinfo, pElemDesc[arg].tdesc);
 
     // if parameter is not an out param, convert it to Lua
-    if(wParamFlags & PARAMFLAG_FIN || wParamFlags == PARAMFLAG_NONE )
+    // (an optional one may have neither the flag in nor out)
+    if(wParamFlags & PARAMFLAG_FIN || !(wParamFlags & PARAMFLAG_FOUT))
     {
 
-      // First we have to find the right index in the
-      // rgvarg array, as we must deal with positional and
-      // named parameters
-
-      int index = -1;
-      if(arg < first_named_param) // still inside positional parameters
-        index = pDispParams->cArgs - arg - 1;
-      else // now we are dealing with named parameters
+      if(index == -1) // omitted before a named argument
       {
-        // tries to find a named param for the current position
-        for(unsigned int i = 0; i < pDispParams->cNamedArgs; i++)
-        {
-          if(pDispParams->rgdispidNamedArgs[i] == arg)
-          {
-            index = i;
-            break;
-          }
-        }
-
-        if(index == -1) // no corresponding named param found
-        {
-          lua_pushnil(L);
-          continue;
-        }
+        lua_pushnil(L);
+        continue;
       }
 
       VARIANTARG& varg = pDispParams->rgvarg[index];
@@ -2069,8 +2136,9 @@ void tLuaCOMTypeHandler::setOutValues(lua_State* L,
 {
   CHECKPRECOND(outvalue > 0);
 
-  const unsigned int num_args = pDispParams->cArgs;
-  const unsigned int first_named_param = pDispParams->cArgs - pDispParams->cNamedArgs;
+  unsigned int num_args = countPositions(pDispParams);
+  if(num_args > describedParams(pFuncDesc))
+    num_args = describedParams(pFuncDesc);
   unsigned int arg = 0;
 
   // Search return values of out parameters
@@ -2092,49 +2160,36 @@ void tLuaCOMTypeHandler::setOutValues(lua_State* L,
 
       // tries to find the right position in the rgvarg array,
       // when using named args
-      unsigned int index = (unsigned int)-1;
+      const int index = findArgument(pDispParams, arg);
 
-      if(arg < first_named_param) // still inside positional parameters
-        index = pDispParams->cArgs - arg - 1;
-      else // now we are dealing with named parameters
+      if(index == -1)
       {
-        // tries to find a named param for the current position
-        for(unsigned int i = 0; i < pDispParams->cNamedArgs; i++)
-        {
-          if(pDispParams->rgdispidNamedArgs[i] == arg)
-          {
-            index = i;
-            break;
-          }
-        }
-
-        if(index == -1)
-        {
-          // no corresponding named param found, so we must skip this one
-          outvalue++;
-          continue;
-        }
+        // no corresponding named param found, so we must skip this one
+        outvalue++;
+        continue;
       }
 
       // alias
       VARIANTARG& varg_orig = pDispParams->rgvarg[index];
 
-      // allocates if pure out value
+      // The storage of an output always belongs to the caller. Its contents
+      // are initialized, but have no meaning for a pure out value.
       USHORT paramFlags = pFuncDesc->lprgelemdescParam[arg].paramdesc.wParamFlags;
-      if(!(paramFlags &  PARAMFLAG_FIN) &&
+      const bool pure_out = !(paramFlags & PARAMFLAG_FIN) &&
           (paramFlags != PARAMFLAG_NONE) &&
-          !(paramFlags & PARAMFLAG_FOPT))
-        initByRefParam(&varg_orig, tdesc.vt & ~VT_BYREF);
+          !(paramFlags & PARAMFLAG_FOPT);
 
       // does indirection in the case of VARIANTs
       if(varg_orig.vt == (VT_VARIANT | VT_BYREF))
       {
         VARIANTARG& varg = *varg_orig.pvarVal;
+        const VARTYPE type =
+          ((pure_out && !(varg.vt & VT_BYREF)) ? tdesc.vt : varg.vt) & ~VT_BYREF;
 
-        if(varg.vt & VT_ARRAY)
-          safearray_lua2com(L, outvalue, var.value, varg.vt & ~(VT_BYREF | VT_ARRAY));
+        if(type & VT_ARRAY)
+          safearray_lua2com(L, outvalue, var.value, type & ~VT_ARRAY);
         else
-          lua2com(L, outvalue, var.value, (varg.vt & ~VT_BYREF));
+          lua2com(L, outvalue, var.value, type);
 
         if(varg.vt & VT_BYREF)
         {
@@ -2151,8 +2206,20 @@ void tLuaCOMTypeHandler::setOutValues(lua_State* L,
       {
         VARIANTARG& varg = varg_orig;
 
-        if(varg.vt == VT_ERROR || varg.vt == VT_EMPTY)
-          initByRefParam(&varg, tdesc.vt & ~VT_BYREF);
+        if(!(varg.vt & VT_BYREF))
+        {
+          // Without storage for the output it can only take the place of an
+          // omitted argument, any other value is left alone.
+          if(varg.vt == VT_ERROR || varg.vt == VT_EMPTY)
+          {
+            lua2com(L, outvalue, var.value, tdesc.vt & ~VT_BYREF);
+            varg = var.value;
+            var.detach();
+          }
+
+          outvalue++;
+          continue;
+        }
 
         if(varg.vt & VT_ARRAY)
           safearray_lua2com(L, outvalue, var.value, varg.vt & ~(VT_BYREF | VT_ARRAY));
@@ -2976,6 +3043,7 @@ void tLuaCOMTypeHandler::toByRefParam(VARIANT &var_source, VARIANTARG* pvarg_des
   {
     // we do a hard copy, to avoid increasing the reference count
     // objects by the use of VariantCopy
+    VariantClear(pvarg_dest->pvarVal);
     memcpy(pvarg_dest->pvarVal, &var_source, sizeof(VARIANT));
     return;
   }

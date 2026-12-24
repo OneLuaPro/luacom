@@ -326,6 +326,10 @@ tLuaDispatch::Invoke(
     return (ResultFromScode(DISP_E_MEMBERNOTFOUND));
   }
 
+  // one stack slot for each argument, and some for the calls below
+  if(!lua_checkstack(L, static_cast<int>(pdispparams->cArgs) + LUA_MINSTACK))
+    return E_OUTOFMEMORY;
+
   // gets a reference to the implementation table
   lua_rawgeti(L, LUA_REGISTRYINDEX, table_ref);
   int implementation_table = lua_gettop(L);
@@ -348,11 +352,13 @@ tLuaDispatch::Invoke(
     case DISPATCH_METHOD | DISPATCH_PROPERTYGET:
       // sometimes the caller can't tell the difference between
       // a property get and a method call. We try first a
-      // method call and then, if it's not successful, try
-      // a property get
+      // method call and then, if the member is not a function,
+      // try a property get. A property can also be a function
+      // that ignores the index and returns a table.
+      // A function that has failed must not run again.
 
       {
-        HRESULT ret = method(
+        retval = method(
           funcinfo[index].name,
           funcinfo[index].funcdesc,
           pdispparams,
@@ -360,7 +366,9 @@ tLuaDispatch::Invoke(
           pexcepinfo,
           puArgErr);
 
-        if(ret != S_OK)
+        if(retval == DISP_E_MEMBERNOTFOUND ||
+           (retval == DISP_E_BADPARAMCOUNT &&
+            funcinfo[index].funcdesc->invkind == INVOKE_PROPERTYGET))
         {
           lua_settop(L, implementation_table); // reset before next call
           retval = propertyget(
@@ -812,6 +820,9 @@ HRESULT tLuaDispatch::method(const char* name,
     return DISP_E_MEMBERNOTFOUND;
   }
 
+  if(!typehandler->acceptsArguments(funcdesc, pdispparams))
+    return DISP_E_BADPARAMCOUNT;
+
   // convert parameters and stacks
 
   // push self argument
@@ -821,7 +832,7 @@ HRESULT tLuaDispatch::method(const char* name,
   typehandler->pushLuaArgs(
     L,
     pdispparams,
-    funcdesc->lprgelemdescParam);
+    funcdesc);
 
   // call Lua function
   tStringBuffer errmsg;
@@ -834,25 +845,21 @@ HRESULT tLuaDispatch::method(const char* name,
   // note: only return values are left above baseidx
   stkIndex returnidx = memberidx; // start index of return values
 
-  // set COM return value
-  if(lua_type(L, returnidx) != LUA_TNONE)
-  {
-    if(pvarResult != NULL && funcdesc->elemdescFunc.tdesc.vt != VT_VOID)
-    {
-      VARIANTARG result;
-      VariantInit(&result);
-
-      typehandler->lua2com(L, returnidx, result, funcdesc->elemdescFunc.tdesc.vt);
-
-      *pvarResult = result;
-
-      returnidx++; // consume
-    }
-  }
+  // The first value is the return value, also if the caller has no use for
+  // it. Event interfaces declare methods without a return value as HRESULT.
+  const VARTYPE result_type = funcdesc->elemdescFunc.tdesc.vt;
+  const bool has_result = result_type != VT_VOID &&
+    (pvarResult != NULL || result_type != VT_HRESULT) &&
+    lua_type(L, returnidx) != LUA_TNONE;
 
   // set COM out arguments
-  if(lua_type(L, returnidx) != LUA_TNONE)
-    typehandler->setOutValues(L, funcdesc, pdispparams, returnidx);
+  const stkIndex outidx = has_result ? returnidx + 1 : returnidx;
+  if(lua_type(L, outidx) != LUA_TNONE)
+    typehandler->setOutValues(L, funcdesc, pdispparams, outidx);
+
+  // set COM return value, last, as the caller ignores it after an error
+  if(has_result && pvarResult != NULL)
+    typehandler->setRetval(L, funcdesc, returnidx, pvarResult);
 
   return S_OK;
 }
