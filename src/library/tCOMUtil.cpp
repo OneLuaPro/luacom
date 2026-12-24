@@ -409,6 +409,20 @@ ITypeLib *tCOMUtil::LoadTypeLibByName(const char *pcFilename)
 
 
 
+// Reads the version of a type library as it is in the registry. "1.a" is
+// version 1.10, because the numbers are hexadecimal.
+static bool parseVersion(const char* text, int* major, int* minor)
+{
+  unsigned int numbers[2] = { 0, 0 };
+  if(sscanf(text, "%x.%x", &numbers[0], &numbers[1]) != 2)
+    return false;
+
+  *major = static_cast<int>(numbers[0]);
+  *minor = static_cast<int>(numbers[1]);
+  return true;
+}
+
+
 ITypeLib* tCOMUtil::LoadTypeLibFromCLSID(CLSID clsid,
                                          unsigned short major_version)
 {
@@ -532,17 +546,17 @@ ITypeLib* tCOMUtil::LoadTypeLibFromCLSID(CLSID clsid,
 
   int version_major = 0, version_minor = 0;
 
-  int found = 0;
+  // The version of a class is written like the one of a type library, with
+  // hexadecimal numbers, but some programs write decimal ones.
+  int decimal_major = -1, decimal_minor = -1;
 
   if(version_info_found)
   {
-    found = sscanf(
-      (const char *) bVersion,
-      "%d.%d",
-      &version_major, &version_minor);
-
-    if(found != 2)
-      version_info_found = false;
+    version_info_found =
+      parseVersion((const char *) bVersion, &version_major, &version_minor);
+    if(sscanf((const char *) bVersion, "%d.%d",
+              &decimal_major, &decimal_minor) != 2)
+      decimal_major = -1;
   }
 
   if(major_version > 0 && !version_info_found)
@@ -578,6 +592,8 @@ ITypeLib* tCOMUtil::LoadTypeLibFromCLSID(CLSID clsid,
   ITypeLib* typelib = NULL;
 
   hr = LoadRegTypeLib(libid, version_major, version_minor, 0, &typelib);
+  if(FAILED(hr) && version_info_found && decimal_major >= 0)
+    hr = LoadRegTypeLib(libid, decimal_major, decimal_minor, 0, &typelib);
 
   if(FAILED(hr) || typelib == NULL)
     return NULL;
@@ -663,7 +679,7 @@ bool tCOMUtil::GetDefaultTypeLibVersion(const char* libid,
     return false;
 
   version_info[size] = '\0';
-  return sscanf(version_info, "%d.%d", version_major, version_minor) == 2;
+  return parseVersion(version_info, version_major, version_minor);
 }
 
 bool tCOMUtil::GetRegKeyValue(const char* key, char** pValue) {

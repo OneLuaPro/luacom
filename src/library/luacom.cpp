@@ -1000,6 +1000,15 @@ static std::string luacom_GetModulePath(void)
   }
 }
 
+// Puts a path with spaces in quotation marks, unless it already has them.
+static std::string luacom_QuotePath(const std::string& path)
+{
+  if(path.find(' ') == std::string::npos ||
+     path.find('"') != std::string::npos)
+    return path;
+  return '"' + path + '"';
+}
+
 static void luacom_SetRegKeyValue(const char * key,
                                   const char * subkey,
                                   const char * value)
@@ -1130,8 +1139,8 @@ static int luacom_RegisterObject(lua_State *L)
       CHK_COM_CODE(typelib->GetLibAttr(&plibattr));
       CHK_LCOM_ERR(plibattr, "Type library attributes are unavailable.");
 
-      // gets version
-      sprintf(version, "%d.%d", plibattr->wMajorVerNum, plibattr->wMinorVerNum);
+      // gets version, hexadecimal as in the registration of the type library
+      sprintf(version, "%x.%x", plibattr->wMajorVerNum, plibattr->wMinorVerNum);
 
       // gets libid
       wchar_t *wcLibId = NULL;
@@ -1180,12 +1189,12 @@ static int luacom_RegisterObject(lua_State *L)
 
     // registers ProgID
     
-    std::string strModulePath = luacom_GetModulePath();
+    std::string strModulePath = luacom_QuotePath(luacom_GetModulePath());
 
     if(scriptFile)
     {
       strModulePath += " ";
-      strModulePath += (const char *) scriptFile;
+      strModulePath += luacom_QuotePath(scriptFile);
     }
 
     if(arguments)

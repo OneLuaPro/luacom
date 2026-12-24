@@ -171,7 +171,7 @@ static void factoryCache_Release() {
 
 static lua_State* luacom_DoRegistryFile(const char* luaclsid) {
   lua_State* L_inproc = NULL;
-  char* fileName;
+  char* fileName = NULL;
   char* key = new char[strlen(luaclsid)+18];
 
   strcpy(key, "CLSID\\");

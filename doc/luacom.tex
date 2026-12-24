@@ -3530,9 +3530,9 @@ answer = luacom.isMember(luacom_obj, member_name)
 \end{verbatim}
 
 \subsubsection*{Description}
-This method returns true (that is, different from \ident{nil}) if
-there exists a method or a property of the \ident{luacom\_obj} named
-\ident{member\_name}.
+This method returns \verb+true+ if there exists a method or a property of
+the \ident{luacom\_obj} named \ident{member\_name}, and \verb+false+ if
+not.
 
 \subsubsection*{Parameters}
 
@@ -3548,7 +3548,7 @@ member\_name & string \\ \hline
 \begin{tabular}{|c|p{4cm}|}
 \hline
 \bf Return Item & \bf Possible Values \\ \hline \hline
-answer  & \ident{nil} or non-\ident{nil} \\ \hline
+answer  & \verb+true+ or \verb+false+ \\ \hline
 \end{tabular}
 
 \subsubsection*{Sample}
