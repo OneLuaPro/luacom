@@ -169,13 +169,17 @@ bool tUtil::IsValidString(LPCTSTR string)
   return return_value;
 }
 
+// Returns the text of Windows for an error code. Programs like Excel have
+// codes of their own that Windows does not know: these are returned as a
+// number, so that a message is never empty.
 tStringBuffer tUtil::GetErrorMessage(DWORD errorcode)
 {
   LPSTR lpMsgBuf;
   DWORD result = 0;
 
   result = FormatMessageA( 
-    FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM,
+    FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+    FORMAT_MESSAGE_IGNORE_INSERTS,
     NULL,
     errorcode,
     MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), // Default language
@@ -186,7 +190,11 @@ tStringBuffer tUtil::GetErrorMessage(DWORD errorcode)
   // propogate Unicode error messages to Lua?
 
   if(result == 0)
-    return NULL;
+  {
+    char code[32];
+    sprintf(code, "Error code 0x%08lX", static_cast<unsigned long>(errorcode));
+    return code;
+  }
 
   // Strip the newline at the end of the message
 

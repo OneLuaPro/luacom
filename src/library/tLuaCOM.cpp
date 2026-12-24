@@ -581,10 +581,15 @@ int tLuaCOM::callWithDispatch(lua_State* L, CallContext& context)
       CHK_COM_CODE(fill_result);
     }
 
-    if(excepinfo.bstrDescription != NULL)
+    if(SysStringLen(excepinfo.bstrDescription) != 0)
       COM_EXCEPTION(tUtil::bstr2string(excepinfo.bstrDescription));
     else if(excepinfo.wCode != 0)
-      COM_EXCEPTION(tUtil::GetErrorMessage(excepinfo.wCode));
+    {
+      // This is a number of the called program, not an error of Windows.
+      char code[32];
+      sprintf(code, "Error code %u", static_cast<unsigned>(excepinfo.wCode));
+      COM_EXCEPTION(code);
+    }
     else if(excepinfo.scode != 0)
       COM_EXCEPTION(tUtil::GetErrorMessage(excepinfo.scode));
     else

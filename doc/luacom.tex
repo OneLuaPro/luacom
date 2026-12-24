@@ -1334,7 +1334,9 @@ where a return value is expected. The default value for this field is
 \emph{true}.
 
 \item[\ident{last\_error}] every time a run time error occurr \luacom\
-sets this field with the text describing the error. This field can be
+sets this field with the text describing the error. If neither the
+called program nor Windows has a text, it contains the error code, for
+example \verb+Error code 0x800A03EC+ from \ident{Excel}. This field can be
 used to check if some operation failed; just remember to set it to
 \ident{nil} before the operation of interest.
 

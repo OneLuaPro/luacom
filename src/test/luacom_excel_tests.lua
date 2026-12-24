@@ -30,6 +30,12 @@ local ok, message = pcall(function()
   assert(cell.Value2 == 1.3, "wrong result of the English formula")
   assert(cell.Formula == ENGLISH, "Formula is not returned in English")
 
+  -- Excel gives no description of this error, only a code.
+  local _, refused = pcall(function() cell.Formula = "=ROUND(" end)
+  local code = tostring(refused):match("Error code 0x%x+$")
+  assert(code, "no error code in the message: " .. tostring(refused))
+  print("Wrong formula: " .. code)
+
   -- FormulaLocal takes and returns the language of Excel.
   local localized = cell.FormulaLocal
   print("Formula:      " .. ENGLISH)
