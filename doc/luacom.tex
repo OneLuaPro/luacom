@@ -416,6 +416,92 @@ Notice that if there is any references to the COM object alive in
 exit.
 
 
+\section{Example: Controlling Windows Services}
+\label{sec:windows-services}
+
+Windows Management Instrumentation (WMI) is a part of Windows that
+gives access to many parts of the system through \com. This example
+uses it to list, start and stop Windows services. The object for a
+service belongs to the WMI class \ident{Win32\_Service}.
+
+\begin{verbatim}
+luacom = require "luacom"
+wmi = luacom.GetObject [[winmgmts:\\.\root\cimv2]]
+
+-- Lists all running services
+services = wmi:ExecQuery
+   "SELECT * FROM Win32_Service WHERE State = 'Running'"
+for _, service in luacom.pairs(services) do
+  print(service:Name(), service:StartMode(), service:ProcessId())
+end
+
+-- Gets one service by its name and stops it
+spooler = wmi:Get "Win32_Service.Name='Spooler'"
+result = spooler:StopService()
+if result ~= 0 then
+  print("cannot stop the service, error " .. result)
+end
+\end{verbatim}
+
+Some rules are important here:
+
+\begin{itemize}
+\item Properties must be read with a method call. The properties of WMI
+  objects are not part of their type information, so \luacom\ cannot
+  know that \ident{Name} is a property: \verb+service.Name+ is a
+  function, and \verb+service:Name()+ returns the name. Section
+  \ref{sec:extens-interf} explains this behavior.
+
+\item Everybody can read the services, but to control most of them the
+  program must run as administrator.
+
+\item A method that fails raises no \lua\ error. It returns a number
+  instead, as shown in the table below. Only \ident{Get} raises an
+  error if there is no service with this name.
+
+\item The result 0 means that Windows has accepted the request, not
+  that the service has already started or stopped. An object keeps the
+  values of the moment when it was read. To wait for the service, get a
+  new object again and again until \ident{State} has the expected
+  value, such as \verb+"Running"+ or \verb+"Stopped"+. These values are
+  the same in every language of Windows.
+\end{itemize}
+
+The most important methods of a service are:
+
+\begin{itemize}
+\item \verb+StartService()+ and \verb+StopService()+;
+
+\item \verb+PauseService()+ and \verb+ResumeService()+, which many
+  services do not support;
+
+\item \verb+ChangeStartMode(mode)+ with \verb+"Automatic"+,
+  \verb+"Manual"+ or \verb+"Disabled"+. The property
+  \ident{StartMode} returns \verb+"Auto"+ for the first one. \luacom\
+  returns the parameter after the result, so use only the first value.
+\end{itemize}
+
+These are their most frequent results:
+
+\begin{tabular}{|l|l|}
+\hline
+Result & Meaning \\ \hline
+0 & The request was accepted. \\ \hline
+2 & Access denied, administrator rights are necessary. \\ \hline
+3 & Other running services depend on this service. \\ \hline
+5 & Not possible in the current state of the service. \\ \hline
+7 & The service did not answer in time. \\ \hline
+10 & The service is already running. \\ \hline
+14 & The service is disabled. \\ \hline
+\end{tabular}
+
+\medskip
+
+The demo \ident{wmi/services.lua} is a complete program that also waits
+for the new state. Microsoft documents all methods and results with the
+class \ident{Win32\_Service}.
+
+
 
 \chapter{\luacom\ Elements}
 
@@ -944,7 +1030,8 @@ properties that are not described in the type library: these objects
 implement \emph{extensible} interfaces. Those properties can only be
 used with accessor functions, as shown in section
 \ref{sec:gener-luac-objects}. An example of such behaviour is found in
-WMI objects (Windows Management Instrumentation).
+WMI objects (Windows Management Instrumentation), see the example in
+section \ref{sec:windows-services}.
 
 \subsubsection{Default methods}
 \label{sec:default-methods}

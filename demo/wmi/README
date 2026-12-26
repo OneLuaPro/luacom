@@ -5,6 +5,7 @@ Files:
   - test_wmi.lua: uses WMI to enumerate network interfaces.
   - wmi_obj.lua: a more comprehensive example, contributed
     by Michael Cumming.
+  - services.lua: lists, starts and stops Windows services.
 
 How to run:
 Just execute test_wmi.lua or wmi_obj.lua. The results will vary
@@ -29,3 +30,12 @@ An example run of wmi_obj.lua
 0       notepad.exe     nil     nil     2520
 2
 2
+
+services.lua needs luasystem. Without parameters it lists all services:
+
+lua services.lua
+lua services.lua Spooler
+lua services.lua Spooler stop
+lua services.lua Spooler start
+
+The last two commands need administrator rights.
